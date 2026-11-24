@@ -1,29 +1,63 @@
+import { validateBook } from "./validate.js";
+
 let books = [
   {
-    id: 1, title: "The Hobbit", author: "J.R.R. Tolkien",
-    year: 1937, genre: "fantasy", read: true, rating: 5,
+    id: 1,
+    title: "The Hobbit",
+    author: "J.R.R. Tolkien",
+    year: 1937,
+    genre: "fantasy",
+    read: true,
+    rating: 5,
   },
   {
-    id: 2, title: "Pride and Prejudice", author: "Jane Austen",
-    year: 1813, genre: "fiction", read: true, rating: 4,
+    id: 2,
+    title: "Pride and Prejudice",
+    author: "Jane Austen",
+    year: 1813,
+    genre: "fiction",
+    read: true,
+    rating: 4,
   },
   {
-    id: 3, title: "A Brief History of Time", author: "Stephen Hawking",
-    year: 1988, genre: "science", read: false, rating: null,
+    id: 3,
+    title: "A Brief History of Time",
+    author: "Stephen Hawking",
+    year: 1988,
+    genre: "science",
+    read: false,
+    rating: null,
   },
   {
-    id: 4, title: "The Little Prince", author: "Antoine de Saint-Exupéry",
-    year: 1943, genre: "fiction", read: true, rating: 5,
+    id: 4,
+    title: "The Little Prince",
+    author: "Antoine de Saint-Exupéry",
+    year: 1943,
+    genre: "fiction",
+    read: true,
+    rating: 5,
   },
   {
-    id: 5, title: "The Fellowship of the Ring", author: "J.R.R. Tolkien",
-    year: 1954, genre: "fantasy", read: false, rating: null,
+    id: 5,
+    title: "The Fellowship of the Ring",
+    author: "J.R.R. Tolkien",
+    year: 1954,
+    genre: "fantasy",
+    read: false,
+    rating: null,
   },
   {
-    id: 6, title: "Cosmos", author: "Carl Sagan",
-    year: 1980, genre: "science", read: true, rating: 4,
+    id: 6,
+    title: "Cosmos",
+    author: "Carl Sagan",
+    year: 1980,
+    genre: "science",
+    read: true,
+    rating: 4,
   },
 ];
+
+let nextId = 7;
 
 export async function listBooks() {
   await new Promise((resolve) => setTimeout(resolve, 25));
@@ -100,14 +134,13 @@ export async function findBookById(id) {
   return allBooks.find((book) => book.id === id);
 }
 
-let nextId = 7;
-
 export async function createBook(details) {
   await new Promise((resolve) => setTimeout(resolve, 25));
 
-  const duplicate = books.some((book) =>
-    book.title.toLowerCase() === details.title.toLowerCase() &&
-    book.author.toLowerCase() === details.author.toLowerCase()
+  const duplicate = books.some(
+    (book) =>
+      book.title.toLowerCase() === details.title.toLowerCase() &&
+      book.author.toLowerCase() === details.author.toLowerCase()
   );
 
   if (duplicate) {
@@ -121,17 +154,28 @@ export async function createBook(details) {
   return book;
 }
 
-export async function replaceBook(id, details) {
+export async function replaceBook(id, details, { partial = false } = {}) {
   await new Promise((resolve) => setTimeout(resolve, 25));
 
-  if (!books.some((book) => book.id === id)) {
+  const existingBook = books.find((book) => book.id === id);
+
+  if (!existingBook) {
     return { status: 404, error: `Book ${id} was not found` };
   }
 
-  const duplicate = books.some((book) =>
-    book.id !== id &&
-    book.title.toLowerCase() === details.title.toLowerCase() &&
-    book.author.toLowerCase() === details.author.toLowerCase()
+  const candidate = partial ? { ...existingBook, ...details } : details;
+  const validated = validateBook(candidate);
+
+  if (validated.error) {
+    return { status: 400, error: validated.error };
+  }
+
+  const updatedBook = { id, ...validated.book };
+  const duplicate = books.some(
+    (book) =>
+      book.id !== id &&
+      book.title.toLowerCase() === updatedBook.title.toLowerCase() &&
+      book.author.toLowerCase() === updatedBook.author.toLowerCase()
   );
 
   if (duplicate) {
@@ -141,11 +185,9 @@ export async function replaceBook(id, details) {
     };
   }
 
-  const updatedBook = { id, ...details };
-  books = books.map((book) => book.id === id ? updatedBook : book);
+  books = books.map((book) => (book.id === id ? updatedBook : book));
   return { book: updatedBook };
 }
-
 
 export async function deleteBook(id) {
   await new Promise((resolve) => setTimeout(resolve, 25));
