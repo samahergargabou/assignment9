@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
-import { findBookById, listBooks } from "./booksStore.js";
+import { createBook, findBookById, listBooks } from "./booksStore.js";
+import { validateBook } from "./validate.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -12,6 +13,22 @@ app.use(express.json());
 app.get("/api/books", async (req, res) => {
   const books = await listBooks();
   return res.json(books);
+});
+
+app.post("/api/books", async (req, res) => {
+  const { error, book } = validateBook(req.body);
+
+  if (error) {
+    return res.status(400).json({ error });
+  }
+
+  const createdBook = await createBook(book);
+
+  if (!createdBook) {
+    return res.status(409).json({ error: "A book with the same title and author already exists" });
+  }
+
+  return res.status(201).json(createdBook);
 });
 
 app.get("/api/books/:id", async (req, res) => {
@@ -33,4 +50,21 @@ app.get("/api/books/:id", async (req, res) => {
 
 app.listen(port, () => {
   console.log(`Reading List API running at http://localhost:${port}`);
+});
+
+
+app.post("/api/books", async (req, res) => {
+  const result = validateBook(req.body);
+
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+
+  const book = await createBook(result.book);
+
+  if (!book) {
+    return res.status(409).json({ error: "A book with that title and author already exists" });
+  }
+
+  return res.status(201).location(`/api/books/${book.id}`).json(book);
 });

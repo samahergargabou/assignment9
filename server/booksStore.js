@@ -34,3 +34,25 @@ export async function findBookById(id) {
   const allBooks = await listBooks();
   return allBooks.find((book) => book.id === id);
 }
+
+let nextId = 7;
+
+export async function createBook(details) {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const duplicate = books.some((book) =>
+    book.title.toLowerCase() === details.title.toLowerCase() &&
+    book.author.toLowerCase() === details.author.toLowerCase()
+  );
+
+  if (duplicate) {
+    return null;
+  }
+
+  const book = { id: nextId, ...details };
+  nextId += 1;
+  books = [...books, book];
+
+  return book;
+}
+
