@@ -40,3 +40,66 @@ export function validateBook(body) {
 
   return { book: { title, author, year, genre, read, rating } };
 }
+
+export function validateBookQuery(query) {
+  const allowed = ["genre", "read", "q", "sort", "order", "limit", "page"];
+
+  for (const [name, value] of Object.entries(query)) {
+    if (Array.isArray(value)) {
+      return { error: `Query parameter "${name}" must appear only once` };
+    }
+
+    if (!allowed.includes(name) || typeof value !== "string") {
+      return { error: `Unsupported query parameter "${name}"` };
+    }
+  }
+
+  const {
+    genre,
+    read,
+    q = "",
+    sort,
+    order = "asc",
+    limit = "50",
+    page = "1",
+  } = query;
+
+  if (genre !== undefined && !genres.includes(genre)) {
+    return { error: `Genre must be one of: ${genres.join(", ")}` };
+  }
+
+  if (read !== undefined && read !== "true" && read !== "false") {
+    return { error: "Read must be true or false" };
+  }
+
+  if (sort !== undefined && !["title", "author", "year", "rating"].includes(sort)) {
+    return { error: "Sort must be title, author, year, or rating" };
+  }
+
+  if (order !== "asc" && order !== "desc") {
+    return { error: "Order must be asc or desc" };
+  }
+
+  const pageSize = Number(limit);
+  const pageNumber = Number(page);
+
+  if (!/^\d+$/.test(limit) || pageSize < 1 || pageSize > 50) {
+    return { error: "Limit must be an integer from 1 to 50" };
+  }
+
+  if (!/^\d+$/.test(page) || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
+    return { error: "Page must be a positive integer" };
+  }
+
+  return {
+    options: {
+      genre,
+      read,
+      search: q.trim().toLowerCase(),
+      sort: sort ?? "id",
+      order,
+      limit: pageSize,
+      page: pageNumber,
+    },
+  };
+}

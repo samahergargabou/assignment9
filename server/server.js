@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
-import { createBook, findBookById, listBooks, replaceBook,deleteBook } from "./booksStore.js";
-import { validateBook } from "./validate.js";
+import { createBook, findBookById, searchBooks, replaceBook,deleteBook } from "./booksStore.js";
+import { validateBook,validateBookQuery } from "./validate.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -11,7 +11,13 @@ app.use(cors({ origin: clientOrigin }));
 app.use(express.json());
 
 app.get("/api/books", async (req, res) => {
-  const books = await listBooks();
+  const result = validateBookQuery(req.query);
+
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+
+  const books = await searchBooks(result.options);
   return res.json(books);
 });
 

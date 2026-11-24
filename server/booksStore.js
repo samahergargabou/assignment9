@@ -30,6 +30,42 @@ export async function listBooks() {
   return books;
 }
 
+export async function searchBooks({ genre, read, search, sort, order, limit, page }) {
+  const allBooks = await listBooks();
+
+  const matches = allBooks.filter((book) => {
+    const matchesGenre = genre === undefined || book.genre === genre;
+    const matchesRead = read === undefined || book.read === (read === "true");
+    const matchesSearch =
+      book.title.toLowerCase().includes(search) ||
+      book.author.toLowerCase().includes(search);
+
+    return matchesGenre && matchesRead && matchesSearch;
+  });
+
+  const direction = order === "desc" ? -1 : 1;
+
+  matches.sort((first, second) => {
+    const firstValue = first[sort];
+    const secondValue = second[sort];
+
+    if (sort === "rating") {
+      if (firstValue === null && secondValue === null) return 0;
+      if (firstValue === null) return 1;
+      if (secondValue === null) return -1;
+    }
+
+    if (typeof firstValue === "string") {
+      return direction * firstValue.localeCompare(secondValue);
+    }
+
+    return direction * (firstValue - secondValue);
+  });
+
+  const start = (page - 1) * limit;
+  return matches.slice(start, start + limit);
+}
+
 export async function findBookById(id) {
   const allBooks = await listBooks();
   return allBooks.find((book) => book.id === id);
