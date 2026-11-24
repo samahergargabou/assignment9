@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import { createBook, findBookById, listBooks } from "./booksStore.js";
+import { createBook, findBookById, listBooks, replaceBook } from "./booksStore.js";
 import { validateBook } from "./validate.js";
 
 const app = express();
@@ -67,4 +67,27 @@ app.post("/api/books", async (req, res) => {
   }
 
   return res.status(201).location(`/api/books/${book.id}`).json(book);
+});
+
+app.put("/api/books/:id", async (req, res) => {
+  const rawId = req.params.id;
+  const id = Number(rawId);
+
+  if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "Book ID must be a positive integer" });
+  }
+
+  const validated = validateBook(req.body);
+
+  if (validated.error) {
+    return res.status(400).json({ error: validated.error });
+  }
+
+  const result = await replaceBook(id, validated.book);
+
+  if (result.error) {
+    return res.status(result.status).json({ error: result.error });
+  }
+
+  return res.json(result.book);
 });

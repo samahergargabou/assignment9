@@ -56,3 +56,27 @@ export async function createBook(details) {
   return book;
 }
 
+export async function replaceBook(id, details) {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  if (!books.some((book) => book.id === id)) {
+    return { status: 404, error: `Book ${id} was not found` };
+  }
+
+  const duplicate = books.some((book) =>
+    book.id !== id &&
+    book.title.toLowerCase() === details.title.toLowerCase() &&
+    book.author.toLowerCase() === details.author.toLowerCase()
+  );
+
+  if (duplicate) {
+    return {
+      status: 409,
+      error: "A book with that title and author already exists",
+    };
+  }
+
+  const updatedBook = { id, ...details };
+  books = books.map((book) => book.id === id ? updatedBook : book);
+  return { book: updatedBook };
+}
