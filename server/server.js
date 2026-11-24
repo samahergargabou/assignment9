@@ -59,6 +59,27 @@ app.get("/api/stats", async (req, res) => {
   return res.json(stats);
 });
 
+app.get("/api/crash", async (req, res) => {
+  throw new Error("Intentional error for testing");
+});
+
+app.use("/api", (req, res) => {
+  return res.status(404).json({ error: "Not found" });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) {
+    return next(error);
+  }
+
+  if (error.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Request body contains invalid JSON" });
+  }
+
+  console.error(error);
+  return res.status(500).json({ error: "Something went wrong" });
+});
+
 app.listen(port, () => {
   console.log(`Reading List API running at http://localhost:${port}`);
 });
