@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import { createBook, findBookById, listBooks, replaceBook } from "./booksStore.js";
+import { createBook, findBookById, listBooks, replaceBook,deleteBook } from "./booksStore.js";
 import { validateBook } from "./validate.js";
 
 const app = express();
@@ -52,6 +52,23 @@ app.listen(port, () => {
   console.log(`Reading List API running at http://localhost:${port}`);
 });
 
+
+app.delete("/api/books/:id", async (req, res) => {
+  const rawId = req.params.id;
+  const id = Number(rawId);
+
+  if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "Book ID must be a positive integer" });
+  }
+
+  const deleted = await deleteBook(id);
+
+  if (!deleted) {
+    return res.status(404).json({ error: `Book ${id} was not found` });
+  }
+
+  return res.status(204).end();
+});
 
 app.post("/api/books", async (req, res) => {
   const result = validateBook(req.body);

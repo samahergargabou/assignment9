@@ -80,3 +80,17 @@ export async function replaceBook(id, details) {
   books = books.map((book) => book.id === id ? updatedBook : book);
   return { book: updatedBook };
 }
+
+
+export async function deleteBook(id) {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const remainingBooks = books.filter((book) => book.id !== id);
+
+  if (remainingBooks.length === books.length) {
+    return false;
+  }
+
+  books = remainingBooks;
+  return true;
+}
