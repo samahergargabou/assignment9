@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import { listBooks } from "./booksStore.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -9,7 +10,8 @@ app.use(cors({ origin: clientOrigin }));
 app.use(express.json());
 
 app.get("/api/books", async (req, res) => {
-  return res.json([]);
+  const books = await listBooks();
+  return res.json(books);
 });
 
 app.listen(port, () => {
