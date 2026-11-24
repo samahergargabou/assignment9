@@ -29,3 +29,8 @@ export async function listBooks() {
   await new Promise((resolve) => setTimeout(resolve, 25));
   return books;
 }
+
+export async function findBookById(id) {
+  const allBooks = await listBooks();
+  return allBooks.find((book) => book.id === id);
+}
