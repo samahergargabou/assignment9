@@ -30,6 +30,35 @@ export async function listBooks() {
   return books;
 }
 
+export async function getBookStats() {
+  const allBooks = await listBooks();
+  const byGenre = {};
+  let readCount = 0;
+  let ratedCount = 0;
+  let ratingSum = 0;
+
+  for (const book of allBooks) {
+    byGenre[book.genre] = (byGenre[book.genre] ?? 0) + 1;
+
+    if (book.read) {
+      readCount += 1;
+    }
+
+    if (book.rating !== null) {
+      ratedCount += 1;
+      ratingSum += book.rating;
+    }
+  }
+
+  return {
+    total: allBooks.length,
+    read: readCount,
+    unread: allBooks.length - readCount,
+    averageRating: ratedCount === 0 ? null : ratingSum / ratedCount,
+    byGenre,
+  };
+}
+
 export async function searchBooks({ genre, read, search, sort, order, limit, page }) {
   const allBooks = await listBooks();
 
