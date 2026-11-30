@@ -3,7 +3,7 @@ import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
-import { createBook, deleteBook, getBookStats, replaceBook } from "./booksStore.js";
+import { createBook, deleteBook, replaceBook } from "./booksStore.js";
 import { validateBook } from "./validate.js";
 
 const app = express();
@@ -205,12 +205,32 @@ app.delete("/api/books/:id", async (req, res) => {
 });
 
 app.get("/api/stats", async (req, res) => {
-  const stats = await getBookStats();
-  return res.json(stats);
-});
+  const books = await Book.find().select("read rating genre");
+  const byGenre = {};
+  let read = 0;
+  let ratedCount = 0;
+  let ratingSum = 0;
 
-app.get("/api/crash", async () => {
-  throw new Error("Intentional error for testing");
+  for (const book of books) {
+    byGenre[book.genre] = (byGenre[book.genre] ?? 0) + 1;
+
+    if (book.read) {
+      read += 1;
+    }
+
+    if (book.rating !== null) {
+      ratedCount += 1;
+      ratingSum += book.rating;
+    }
+  }
+
+  return res.json({
+    total: books.length,
+    read,
+    unread: books.length - read,
+    averageRating: ratedCount === 0 ? null : ratingSum / ratedCount,
+    byGenre,
+  });
 });
 
 app.get("/api/authors", async (req, res) => {
