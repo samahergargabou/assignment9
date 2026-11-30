@@ -142,9 +142,113 @@ app.get("/api/crash", async () => {
   throw new Error("Intentional error for testing");
 });
 
+app.get("/api/authors", async (req, res) => {
+  const authors = await Author.find().sort({ name: 1 });
+  return res.json(authors);
+});
+
+app.get("/api/authors/:id", async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+
+  const author = await Author.findById(id);
+
+  if (!author) {
+    return res.status(404).json({ error: "Author not found" });
+  }
+
+  return res.json(author);
+});
+
+app.post("/api/authors", async (req, res) => {
+  const body = req.body;
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "Send a JSON object with the author details" });
+  }
+
+  const author = await Author.create({ name: body.name, born: body.born });
+  return res.status(201).location(`/api/authors/${author.id}`).json(author);
+});
+
+app.patch("/api/authors/:id", async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+
+  const body = req.body;
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "Send a JSON object with the author changes" });
+  }
+
+  const author = await Author.findById(id);
+
+  if (!author) {
+    return res.status(404).json({ error: "Author not found" });
+  }
+
+  if (Object.hasOwn(body, "name")) author.name = body.name;
+  if (Object.hasOwn(body, "born")) author.born = body.born;
+
+  await author.save();
+  return res.json(author);
+});
+
+app.delete("/api/authors/:id", async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+
+  if (await Book.exists({ author: id })) {
+    return res.status(409).json({ error: "Cannot delete an author who still has books" });
+  }
+
+  const result = await Author.deleteOne({ _id: id });
+
+  if (result.deletedCount === 0) {
+    return res.status(404).json({ error: "Author not found" });
+  }
+
+  return res.status(204).end();
+});
+
 app.use("/api", (req, res) => {
   return res.status(404).json({ error: "Not found" });
 });
+
+function translateDatabaseError(error) {
+  if (error.name === "ValidationError") {
+    return {
+      status: 400,
+      body: {
+        error: "Validation failed",
+        details: Object.values(error.errors).map((field) => field.message),
+      },
+    };
+  }
+
+  if (error.name === "CastError") {
+    return { status: 400, body: { error: `Invalid value for ${error.path}` } };
+  }
+
+  if (error.code === 11000) {
+    const message = error.keyPattern?.name
+      ? "An author with that name already exists"
+      : "A book with that title and author already exists";
+
+    return { status: 409, body: { error: message } };
+  }
+
+  return null;
+}
 
 app.use((error, req, res, next) => {
   if (res.headersSent) {
@@ -153,6 +257,12 @@ app.use((error, req, res, next) => {
 
   if (error.type === "entity.parse.failed") {
     return res.status(400).json({ error: "Request body contains invalid JSON" });
+  }
+
+  const translated = translateDatabaseError(error);
+
+  if (translated) {
+    return res.status(translated.status).json(translated.body);
   }
 
   console.error(error);
