@@ -1,3 +1,5 @@
+import Author from "./models/Author.js";
+import Book from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
@@ -163,6 +165,8 @@ const mongoUri =
 try {
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   console.log("Connected to MongoDB");
+
+  await Promise.all([Author.init(), Book.init()]);
 
   app.listen(port, () => {
     console.log(`Reading List API running at http://localhost:${port}`);
