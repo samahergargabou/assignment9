@@ -41,10 +41,10 @@ export default function App() {
 
     async function loadBooks() {
       try {
-        const books = await getBooks(filters, controller.signal);
+        const { books, total } = await getBooks(filters, controller.signal);
 
         if (!controller.signal.aborted) {
-          setResult({ books, error: "", loading: false });
+         setResult({ books, total, error: "", loading: false });
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -153,7 +153,7 @@ async function runBookAction(sendRequest) {
             <ul>
         {result.books.map((book) => (
           <li key={book.id}>
-            <strong>{book.title}</strong> by {book.author} ({book.year})
+            <strong>{book.title}</strong> by {book.author?.name ?? "Unknown author"} ({book.year})
             {" · "}{book.genre}{" · "}{book.read ? "Read" : "Unread"}
             {" · "}{book.rating === null ? "Unrated" : `${book.rating}/5`}
             {" "}

@@ -1,28 +1,6 @@
-const apiUrl = import.meta.env.VITE_API_URL;
+import { request } from "./request.js";
 
-async function request(path, { method = "GET", body, signal } = {}) {
-  const options = { method, signal };
-
-  if (body !== undefined) {
-    options.headers = { "Content-Type": "application/json" };
-    options.body = JSON.stringify(body);
-  }
-
-  const response = await fetch(`${apiUrl}${path}`, options);
-
-  if (response.status === 204) {
-    return;
-  }
-
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    throw new Error(data?.error ?? `Request failed (${response.status})`);
-  }
-
-  return response.json();
-}
-
-export function getBooks(filters = {}, signal) {
+export async function getBooks(filters = {}, signal) {
   const query = new URLSearchParams();
 
   for (const [name, value] of Object.entries(filters)) {
@@ -33,7 +11,12 @@ export function getBooks(filters = {}, signal) {
 
   const queryString = query.toString();
   const path = queryString ? `/books?${queryString}` : "/books";
-  return request(path, { signal });
+  const { data, headers } = await request(path, { signal, includeHeaders: true });
+
+  return {
+    books: data,
+    total: Number(headers.get("X-Total-Count") ?? data.length),
+  };
 }
 
 export function getStats(signal) {

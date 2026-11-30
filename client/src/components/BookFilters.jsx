@@ -4,7 +4,7 @@ export default function BookFilters({ filters, onChange }) {
   return (
     <section aria-label="Book filters">
       <label>
-        Search by title or author{" "}
+        Search by title{" "}
         <input value={filters.q} onChange={(event) => onChange("q", event.target.value)} />
       </label>
 
@@ -30,9 +30,8 @@ export default function BookFilters({ filters, onChange }) {
       <label>
         Sort by{" "}
         <select value={filters.sort} onChange={(event) => onChange("sort", event.target.value)}>
-          <option value="">Book ID</option>
+          <option value="">Date added</option>
           <option value="title">Title</option>
-          <option value="author">Author</option>
           <option value="year">Year</option>
           <option value="rating">Rating</option>
         </select>
