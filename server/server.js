@@ -3,8 +3,6 @@ import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
-import { deleteBook } from "./booksStore.js";
-import { validateBook } from "./validate.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -15,16 +13,6 @@ app.use(cors({
   exposedHeaders: ["X-Total-Count"],
 }));
 app.use(express.json());
-
-function parseBookId(value) {
-  const id = Number(value);
-
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) {
-    return null;
-  }
-
-  return id;
-}
 
 const bookFields = ["title", "author", "year", "genre", "read", "rating", "tags"];
 
@@ -221,28 +209,6 @@ function saveBookChanges(replace) {
 app.put("/api/books/:id", saveBookChanges(true));
 app.patch("/api/books/:id", saveBookChanges(false));
 
-app.patch("/api/books/:id", async (req, res) => {
-  const id = parseBookId(req.params.id);
-
-  if (id === null) {
-    return res.status(400).json({ error: "Book ID must be a positive integer" });
-  }
-
-  const changes = req.body;
-
-  if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
-    return res.status(400).json({ error: "Send a JSON object with the fields to change" });
-  }
-
-  const result = await replaceBook(id, changes, { partial: true });
-
-  if (result.error) {
-    return res.status(result.status).json({ error: result.error });
-  }
-
-  return res.json(result.book);
-});
-
 app.delete("/api/books/:id", async (req, res) => {
   const { id } = req.params;
 
@@ -355,17 +321,19 @@ app.delete("/api/authors/:id", async (req, res) => {
     return res.status(400).json({ error: "Invalid author ID" });
   }
 
-  if (await Book.exists({ author: id })) {
-    return res.status(409).json({ error: "Cannot delete an author who still has books" });
-  }
+  return await runCatalogWrite(async () => {
+    if (await Book.exists({ author: id })) {
+      return res.status(409).json({ error: "Cannot delete an author who still has books" });
+    }
 
-  const result = await Author.deleteOne({ _id: id });
+    const result = await Author.deleteOne({ _id: id });
 
-  if (result.deletedCount === 0) {
-    return res.status(404).json({ error: "Author not found" });
-  }
+    if (result.deletedCount === 0) {
+      return res.status(404).json({ error: "Author not found" });
+    }
 
-  return res.status(204).end();
+    return res.status(204).end();
+  });
 });
 
 app.use("/api", (req, res) => {

@@ -1,6 +1,6 @@
 const genres = ["fiction", "non-fiction", "science", "history", "fantasy", "other"];
 
-export default function BookFilters({ filters, onChange }) {
+export default function BookFilters({ filters, authors, onChange }) {
   return (
     <section aria-label="Book filters">
       <label>
@@ -14,6 +14,16 @@ export default function BookFilters({ filters, onChange }) {
           <option value="">All genres</option>
           {genres.map((genre) => (
             <option key={genre} value={genre}>{genre}</option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Author{" "}
+        <select value={filters.author} onChange={(event) => onChange("author", event.target.value)}>
+          <option value="">All authors</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>{author.name}</option>
           ))}
         </select>
       </label>
