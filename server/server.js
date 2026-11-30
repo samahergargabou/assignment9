@@ -3,7 +3,7 @@ import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
-import { createBook, deleteBook, replaceBook } from "./booksStore.js";
+import { deleteBook } from "./booksStore.js";
 import { validateBook } from "./validate.js";
 
 const app = express();
@@ -166,27 +166,60 @@ app.post("/api/books", async (req, res) => {
   });
 });
 
-app.put("/api/books/:id", async (req, res) => {
-  const id = parseBookId(req.params.id);
+function saveBookChanges(replace) {
+  return async (req, res) => {
+    const { id } = req.params;
+    const body = req.body;
 
-  if (id === null) {
-    return res.status(400).json({ error: "Book ID must be a positive integer" });
-  }
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      return res.status(400).json({ error: "Invalid book ID" });
+    }
 
-  const validated = validateBook(req.body);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({ error: "Send a JSON object with the book details" });
+    }
 
-  if (validated.error) {
-    return res.status(400).json({ error: validated.error });
-  }
+    const changes = pickBookFields(body);
 
-  const result = await replaceBook(id, validated.book);
+    return await runCatalogWrite(async () => {
+      const book = await Book.findById(id);
 
-  if (result.error) {
-    return res.status(result.status).json({ error: result.error });
-  }
+      if (!book) {
+        return res.status(404).json({ error: "Book not found" });
+      }
 
-  return res.json(result.book);
-});
+      if (replace) {
+        book.set({
+          title: changes.title,
+          author: changes.author,
+          year: changes.year,
+          genre: "other",
+          read: false,
+          rating: null,
+          tags: [],
+          ...changes,
+        });
+      } else {
+        book.set(changes);
+      }
+
+      if (replace || Object.hasOwn(changes, "author")) {
+        await book.validate();
+
+        if (!(await Author.exists({ _id: book.author }))) {
+          return res.status(400).json({ error: "Choose an author that exists" });
+        }
+      }
+
+      await book.save();
+      await book.populate("author", "name");
+      return res.json(book);
+    });
+  };
+}
+
+app.put("/api/books/:id", saveBookChanges(true));
+app.patch("/api/books/:id", saveBookChanges(false));
 
 app.patch("/api/books/:id", async (req, res) => {
   const id = parseBookId(req.params.id);
