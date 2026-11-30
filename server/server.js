@@ -243,22 +243,18 @@ app.patch("/api/books/:id", async (req, res) => {
   return res.json(result.book);
 });
 
-app.delete("/api/authors/:id", async (req, res) => {
+app.delete("/api/books/:id", async (req, res) => {
   const { id } = req.params;
 
   if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid author ID" });
+    return res.status(400).json({ error: "Invalid book ID" });
   }
 
   return await runCatalogWrite(async () => {
-    if (await Book.exists({ author: id })) {
-      return res.status(409).json({ error: "Cannot delete an author who still has books" });
-    }
-
-    const result = await Author.deleteOne({ _id: id });
+    const result = await Book.deleteOne({ _id: id });
 
     if (result.deletedCount === 0) {
-      return res.status(404).json({ error: "Author not found" });
+      return res.status(404).json({ error: "Book not found" });
     }
 
     return res.status(204).end();
