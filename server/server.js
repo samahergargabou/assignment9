@@ -1,23 +1,19 @@
 import Author from "./models/Author.js";
-import Book from "./models/Book.js";
+import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
-import {
-  createBook,
-  deleteBook,
-  findBookById,
-  getBookStats,
-  replaceBook,
-  searchBooks,
-} from "./booksStore.js";
-import { validateBook, validateBookQuery } from "./validate.js";
+import { createBook, deleteBook, getBookStats, replaceBook } from "./booksStore.js";
+import { validateBook } from "./validate.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 
-app.use(cors({ origin: clientOrigin }));
+app.use(cors({
+  origin: clientOrigin,
+  exposedHeaders: ["X-Total-Count"],
+}));
 app.use(express.json());
 
 function parseBookId(value) {
@@ -31,27 +27,102 @@ function parseBookId(value) {
 }
 
 app.get("/api/books", async (req, res) => {
-  const result = validateBookQuery(req.query);
+  const allowed = ["genre", "read", "author", "tag", "q", "sort", "order", "limit", "page"];
 
-  if (result.error) {
-    return res.status(400).json({ error: result.error });
+  for (const [name, value] of Object.entries(req.query)) {
+    if (Array.isArray(value)) {
+      return res.status(400).json({ error: `Query parameter "${name}" must appear only once` });
+    }
+
+    if (!allowed.includes(name) || typeof value !== "string") {
+      return res.status(400).json({ error: `Invalid query parameter "${name}"` });
+    }
   }
 
-  const books = await searchBooks(result.options);
-  return res.json(books);
+  const {
+    genre,
+    read,
+    author,
+    tag,
+    q,
+    sort = "createdAt",
+    order = "asc",
+    limit = "10",
+    page = "1",
+  } = req.query;
+
+  if (genre !== undefined && !genres.includes(genre)) {
+    return res.status(400).json({ error: "Invalid genre" });
+  }
+
+  if (read !== undefined && !["true", "false"].includes(read)) {
+    return res.status(400).json({ error: 'Read must be "true" or "false"' });
+  }
+
+  if (author !== undefined && !mongoose.isObjectIdOrHexString(author)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+
+  if (tag !== undefined && (tag.trim().length < 1 || tag.trim().length > 20)) {
+    return res.status(400).json({ error: "Tag must be 1 to 20 characters" });
+  }
+
+  if (!["title", "year", "rating", "createdAt"].includes(sort)) {
+    return res.status(400).json({ error: "Invalid sort field" });
+  }
+
+  if (!["asc", "desc"].includes(order)) {
+    return res.status(400).json({ error: 'Order must be "asc" or "desc"' });
+  }
+
+  const pageSize = Number(limit);
+  const pageNumber = Number(page);
+  const offset = (pageNumber - 1) * pageSize;
+
+  if (!/^\d+$/.test(limit) || pageSize < 1 || pageSize > 50) {
+    return res.status(400).json({ error: "Limit must be an integer from 1 to 50" });
+  }
+
+  if (!/^\d+$/.test(page) || pageNumber < 1 || !Number.isSafeInteger(offset)) {
+    return res.status(400).json({ error: "Invalid page number" });
+  }
+
+  const filter = {};
+
+  if (genre !== undefined) filter.genre = genre;
+  if (read !== undefined) filter.read = read === "true";
+  if (author !== undefined) filter.author = author;
+  if (tag !== undefined) filter.tags = tag.trim().toLowerCase();
+
+  if (q?.trim()) {
+    const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter.title = new RegExp(escaped, "i");
+  }
+
+  const direction = order === "desc" ? -1 : 1;
+  const [books, total] = await Promise.all([
+    Book.find(filter)
+      .sort({ [sort]: direction, _id: direction })
+      .skip(offset)
+      .limit(pageSize)
+      .populate("author", "name"),
+    Book.countDocuments(filter),
+  ]);
+
+  return res.set("X-Total-Count", String(total)).json(books);
 });
 
 app.get("/api/books/:id", async (req, res) => {
-  const id = parseBookId(req.params.id);
+  const { id } = req.params;
 
-  if (id === null) {
-    return res.status(400).json({ error: "Book ID must be a positive integer" });
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ error: "Invalid book ID" });
   }
 
-  const book = await findBookById(id);
+  const book = await Book.findById(id).populate("author", "name");
 
   if (!book) {
-    return res.status(404).json({ error: `Book ${id} was not found` });
+    return res.status(404).json({ error: "Book not found" });
   }
 
   return res.json(book);
