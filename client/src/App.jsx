@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getAuthors } from "./api/authors.js";
 import {
   createBook,
   deleteBook,
@@ -7,13 +8,24 @@ import {
   replaceBook,
   updateBook,
 } from "./api/books.js";
-
-
+import AuthorManager from "./components/AuthorManager.jsx";
 import BookFilters from "./components/BookFilters.jsx";
 import BookForm from "./components/BookForm.jsx";
 
-const initialFilters = { q: "", genre: "", read: "", sort: "", order: "asc" };
-const loadingState = { books: [], error: "", loading: true };
+const pageSize = 5;
+
+const initialFilters = {
+  q: "",
+  genre: "",
+  author: "",
+  read: "",
+  sort: "",
+  order: "asc",
+  page: 1,
+  limit: pageSize,
+};
+
+const loadingState = { books: [], total: 0, error: "", loading: true };
 
 export default function App() {
   const [filters, setFilters] = useState(initialFilters);
@@ -25,16 +37,30 @@ export default function App() {
   const [actionError, setActionError] = useState("");
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState("");
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState("");
 
-  function changeFilter(name, value) {
-    setResult(loadingState);
-    setFilters((previous) => ({ ...previous, [name]: value }));
-  }
+  useEffect(() => {
+    const controller = new AbortController();
 
-  function selectBookToEdit(book) {
-    setSaveError("");
-    setEditingBook(book);
-  }
+    async function loadAuthors() {
+      try {
+        const items = await getAuthors(controller.signal);
+
+        if (!controller.signal.aborted) {
+          setAuthors(items);
+          setAuthorsError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setAuthorsError(error.message);
+        }
+      }
+    }
+
+    loadAuthors();
+    return () => controller.abort();
+  }, [reloadCount]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,12 +69,24 @@ export default function App() {
       try {
         const { books, total } = await getBooks(filters, controller.signal);
 
-        if (!controller.signal.aborted) {
-         setResult({ books, total, error: "", loading: false });
+        if (controller.signal.aborted) return;
+
+        const lastPage = Math.max(1, Math.ceil(total / pageSize));
+
+        if (filters.page > lastPage) {
+          setFilters((previous) => ({ ...previous, page: lastPage }));
+          return;
         }
+
+        setResult({ books, total, error: "", loading: false });
       } catch (error) {
         if (!controller.signal.aborted) {
-          setResult({ books: [], error: error.message, loading: false });
+          setResult({
+            books: [],
+            total: 0,
+            error: error.message,
+            loading: false,
+          });
         }
       }
     }
@@ -58,43 +96,76 @@ export default function App() {
   }, [filters, reloadCount]);
 
   useEffect(() => {
-  const controller = new AbortController();
+    const controller = new AbortController();
 
-  async function loadStats() {
+    async function loadStats() {
+      try {
+        const currentStats = await getStats(controller.signal);
+
+        if (!controller.signal.aborted) {
+          setStats(currentStats);
+          setStatsError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setStatsError(error.message);
+        }
+      }
+    }
+
+    loadStats();
+    return () => controller.abort();
+  }, [reloadCount]);
+
+  function changeFilter(name, value) {
+    setResult(loadingState);
+    setFilters((previous) => ({ ...previous, [name]: value, page: 1 }));
+  }
+
+  function goToPage(page) {
+    setResult(loadingState);
+    setFilters((previous) => ({ ...previous, page }));
+  }
+
+  function selectBookToEdit(book) {
+    setSaveError("");
+    setEditingBook(book);
+  }
+
+  function refreshBooksAndStats() {
+    setResult(loadingState);
+    setReloadCount((count) => count + 1);
+  }
+
+  function refreshAfterAuthorChange(deletedId) {
+    if (deletedId) {
+      setFilters((previous) =>
+        previous.author === deletedId
+          ? { ...previous, author: "", page: 1 }
+          : previous
+      );
+    }
+
+    refreshBooksAndStats();
+  }
+
+  async function runBookAction(sendRequest) {
+    setSaving(true);
+    setActionError("");
+
     try {
-      const currentStats = await getStats(controller.signal);
-      if (!controller.signal.aborted) {
-        setStats(currentStats);
-        setStatsError("");
-      }
+      await sendRequest();
+      refreshBooksAndStats();
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setStatsError(error.message);
-      }
+      setActionError(error.message);
+    } finally {
+      setSaving(false);
     }
   }
 
-  loadStats();
-  return () => controller.abort();
-}, [reloadCount]);
-
-async function runBookAction(sendRequest) {
-  setSaving(true);
-  setActionError("");
-
-  try {
-    await sendRequest();
-    setResult(loadingState);
-    setReloadCount((count) => count + 1);
-  } catch (error) {
-    setActionError(error.message);
-  } finally {
-    setSaving(false);
-  }
-}
-
   async function saveBook(event) {
     event.preventDefault();
+
     const form = event.currentTarget;
     const fields = new FormData(form);
     const rating = fields.get("rating");
@@ -106,6 +177,10 @@ async function runBookAction(sendRequest) {
       genre: fields.get("genre"),
       read: fields.has("read"),
       rating: rating === "" ? null : Number(rating),
+      tags: String(fields.get("tags") ?? "")
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
     };
 
     setSaving(true);
@@ -120,14 +195,15 @@ async function runBookAction(sendRequest) {
 
       form.reset();
       setEditingBook(null);
-      setResult(loadingState);
-      setReloadCount((count) => count + 1);
+      refreshBooksAndStats();
     } catch (error) {
       setSaveError(error.message);
     } finally {
       setSaving(false);
     }
   }
+
+  const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
 
   return (
     <main>
@@ -136,13 +212,20 @@ async function runBookAction(sendRequest) {
       <BookForm
         key={editingBook?.id ?? "new"}
         book={editingBook}
+        authors={authors}
         saving={saving}
         error={saveError}
         onSave={saveBook}
         onCancel={() => selectBookToEdit(null)}
       />
 
-      <BookFilters filters={filters} onChange={changeFilter} />
+      {authorsError && <p role="alert">{authorsError}</p>}
+
+      <BookFilters
+        filters={filters}
+        authors={authors}
+        onChange={changeFilter}
+      />
 
       {result.loading && <p>Loading books…</p>}
       {result.error && <p role="alert">{result.error}</p>}
@@ -150,12 +233,16 @@ async function runBookAction(sendRequest) {
         <p>No books found.</p>
       )}
 
-            <ul>
+      <ul>
         {result.books.map((book) => (
           <li key={book.id}>
-            <strong>{book.title}</strong> by {book.author?.name ?? "Unknown author"} ({book.year})
+            <strong>{book.title}</strong> by{" "}
+            {book.author?.name ?? "Unknown author"} ({book.year})
             {" · "}{book.genre}{" · "}{book.read ? "Read" : "Unread"}
             {" · "}{book.rating === null ? "Unrated" : `${book.rating}/5`}
+            {book.tags?.length > 0 && (
+              <span> · Tags: {book.tags.join(", ")}</span>
+            )}
             {" "}
             <button
               type="button"
@@ -172,6 +259,7 @@ async function runBookAction(sendRequest) {
                 const changes = book.read
                   ? { read: false, rating: null }
                   : { read: true };
+
                 runBookAction(() => updateBook(book.id, changes));
               }}
             >
@@ -191,9 +279,7 @@ async function runBookAction(sendRequest) {
               >
                 <option value="">Unrated</option>
                 {[1, 2, 3, 4, 5].map((rating) => (
-                  <option key={rating} value={rating}>
-                    {rating}
-                  </option>
+                  <option key={rating} value={rating}>{rating}</option>
                 ))}
               </select>
             </label>
@@ -208,6 +294,26 @@ async function runBookAction(sendRequest) {
           </li>
         ))}
       </ul>
+
+      {!result.loading && !result.error && (
+        <nav aria-label="Book pages">
+          <button
+            type="button"
+            disabled={filters.page <= 1}
+            onClick={() => goToPage(filters.page - 1)}
+          >
+            Previous
+          </button>
+          {" "}Page {filters.page} of {lastPage}{" "}
+          <button
+            type="button"
+            disabled={filters.page >= lastPage}
+            onClick={() => goToPage(filters.page + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
 
       {actionError && <p role="alert">{actionError}</p>}
 
@@ -227,6 +333,8 @@ async function runBookAction(sendRequest) {
           </>
         )}
       </section>
+
+      <AuthorManager authors={authors} onChanged={refreshAfterAuthorChange} />
     </main>
   );
 }
