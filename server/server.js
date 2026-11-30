@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
 import {
@@ -156,6 +157,17 @@ app.use((error, req, res, next) => {
   return res.status(500).json({ error: "Something went wrong" });
 });
 
-app.listen(port, () => {
-  console.log(`Reading List API running at http://localhost:${port}`);
-});
+const mongoUri =
+  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
+
+try {
+  await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
+  console.log("Connected to MongoDB");
+
+  app.listen(port, () => {
+    console.log(`Reading List API running at http://localhost:${port}`);
+  });
+} catch (error) {
+  console.error("Could not connect to MongoDB:", error.message);
+  process.exit(1);
+}
