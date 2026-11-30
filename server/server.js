@@ -26,6 +26,22 @@ function parseBookId(value) {
   return id;
 }
 
+const bookFields = ["title", "author", "year", "genre", "read", "rating", "tags"];
+
+function pickBookFields(body) {
+  return Object.fromEntries(
+    Object.entries(body).filter(([field]) => bookFields.includes(field))
+  );
+}
+
+let pendingCatalogWrite = Promise.resolve();
+
+function runCatalogWrite(operation) {
+  const result = pendingCatalogWrite.then(operation);
+  pendingCatalogWrite = result.catch(() => {});
+  return result;
+}
+
 app.get("/api/books", async (req, res) => {
   const allowed = ["genre", "read", "author", "tag", "q", "sort", "order", "limit", "page"];
 
@@ -129,19 +145,25 @@ app.get("/api/books/:id", async (req, res) => {
 });
 
 app.post("/api/books", async (req, res) => {
-  const result = validateBook(req.body);
+  const body = req.body;
 
-  if (result.error) {
-    return res.status(400).json({ error: result.error });
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "Send a JSON object with the book details" });
   }
 
-  const book = await createBook(result.book);
+  const book = new Book(pickBookFields(body));
+  await book.validate();
 
-  if (!book) {
-    return res.status(409).json({ error: "A book with that title and author already exists" });
-  }
+  return await runCatalogWrite(async () => {
+    if (!(await Author.exists({ _id: book.author }))) {
+      return res.status(400).json({ error: "Choose an author that exists" });
+    }
 
-  return res.status(201).location(`/api/books/${book.id}`).json(book);
+    await book.save();
+    await book.populate("author", "name");
+
+    return res.status(201).location(`/api/books/${book.id}`).json(book);
+  });
 });
 
 app.put("/api/books/:id", async (req, res) => {
@@ -188,20 +210,26 @@ app.patch("/api/books/:id", async (req, res) => {
   return res.json(result.book);
 });
 
-app.delete("/api/books/:id", async (req, res) => {
-  const id = parseBookId(req.params.id);
+app.delete("/api/authors/:id", async (req, res) => {
+  const { id } = req.params;
 
-  if (id === null) {
-    return res.status(400).json({ error: "Book ID must be a positive integer" });
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ error: "Invalid author ID" });
   }
 
-  const deleted = await deleteBook(id);
+  return await runCatalogWrite(async () => {
+    if (await Book.exists({ author: id })) {
+      return res.status(409).json({ error: "Cannot delete an author who still has books" });
+    }
 
-  if (!deleted) {
-    return res.status(404).json({ error: `Book ${id} was not found` });
-  }
+    const result = await Author.deleteOne({ _id: id });
 
-  return res.status(204).end();
+    if (result.deletedCount === 0) {
+      return res.status(404).json({ error: "Author not found" });
+    }
+
+    return res.status(204).end();
+  });
 });
 
 app.get("/api/stats", async (req, res) => {
