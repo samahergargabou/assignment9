@@ -1,3 +1,4 @@
+import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import User from "./models/User.js";
 import Author from "./models/Author.js";
@@ -5,6 +6,16 @@ import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
+
+const jwtSecret = process.env.JWT_SECRET;
+const jwtExpiresIn = process.env.JWT_EXPIRES_IN || "1h";
+
+if (!jwtSecret || jwtSecret.length < 32) {
+  console.error("JWT_SECRET must be at least 32 characters.");
+  process.exit(1);
+}
+
+const dummyPasswordHash = await bcrypt.hash("assignment11-placeholder", 12);
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -51,6 +62,42 @@ app.post("/api/auth/register", async (req, res) => {
   return res.status(201).json(user);
 });
 
+app.post("/api/auth/login", async (req, res) => {
+  const { email, password } = req.body ?? {};
+
+  if (
+    typeof email !== "string" ||
+    email.trim() === "" ||
+    typeof password !== "string" ||
+    password === ""
+  ) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+
+  const user = await User.findOne({ email: email.trim().toLowerCase() })
+    .select("+passwordHash");
+
+  const passwordFits = Buffer.byteLength(password, "utf8") <= 72;
+  const hash = user?.passwordHash ?? dummyPasswordHash;
+  const matches = await bcrypt.compare(passwordFits ? password : "", hash);
+
+  if (!user || !passwordFits || !matches) {
+    return res
+      .set("WWW-Authenticate", "Bearer")
+      .status(401)
+      .json({ error: "Invalid email or password" });
+  }
+
+  const token = jwt.sign({ role: user.role }, jwtSecret, {
+    algorithm: "HS256",
+    subject: user.id,
+    expiresIn: jwtExpiresIn,
+  });
+
+  return res.json({ token, user: user.toJSON() });
+});
+
+
 app.get("/api/books", async (req, res) => {
   const allowed = ["genre", "read", "author", "tag", "q", "sort", "order", "limit", "page"];
 
@@ -63,6 +110,42 @@ app.get("/api/books", async (req, res) => {
       return res.status(400).json({ error: `Invalid query parameter "${name}"` });
     }
   }
+
+
+  app.post("/api/auth/login", async (req, res) => {
+  const { email, password } = req.body ?? {};
+
+  if (
+    typeof email !== "string" ||
+    email.trim() === "" ||
+    typeof password !== "string" ||
+    password === ""
+  ) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+
+  const user = await User.findOne({ email: email.trim().toLowerCase() })
+    .select("+passwordHash");
+
+  const passwordFits = Buffer.byteLength(password, "utf8") <= 72;
+  const hash = user?.passwordHash ?? dummyPasswordHash;
+  const matches = await bcrypt.compare(passwordFits ? password : "", hash);
+
+  if (!user || !passwordFits || !matches) {
+    return res
+      .set("WWW-Authenticate", "Bearer")
+      .status(401)
+      .json({ error: "Invalid email or password" });
+  }
+
+  const token = jwt.sign({ role: user.role }, jwtSecret, {
+    algorithm: "HS256",
+    subject: user.id,
+    expiresIn: jwtExpiresIn,
+  });
+
+  return res.json({ token, user: user.toJSON() });
+});
 
   const {
     genre,
