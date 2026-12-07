@@ -1,3 +1,5 @@
+import bcrypt from "bcrypt";
+import User from "./models/User.js";
 import Author from "./models/Author.js";
 import Book, { genres } from "./models/Book.js";
 import mongoose from "mongoose";
@@ -29,6 +31,25 @@ function runCatalogWrite(operation) {
   pendingCatalogWrite = result.catch(() => {});
   return result;
 }
+
+app.post("/api/auth/register", async (req, res) => {
+  const { email, password } = req.body ?? {};
+
+  if (typeof email !== "string" || typeof password !== "string") {
+    return res.status(400).json({ error: "Email and password must be strings" });
+  }
+
+  if ([...password].length < 8 || Buffer.byteLength(password, "utf8") > 72) {
+    return res.status(400).json({
+      error: "Password must have at least 8 characters and at most 72 UTF-8 bytes",
+    });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await User.create({ email, passwordHash });
+
+  return res.status(201).json(user);
+});
 
 app.get("/api/books", async (req, res) => {
   const allowed = ["genre", "read", "author", "tag", "q", "sort", "order", "limit", "page"];
@@ -356,6 +377,12 @@ function translateDatabaseError(error) {
   }
 
   if (error.code === 11000) {
+    if (error.keyPattern?.email) {
+  return {
+    status: 409,
+    body: { error: "An account with that email already exists" },
+  };
+     }
     const message = error.keyPattern?.name
       ? "An author with that name already exists"
       : "A book with that title and author already exists";
@@ -381,7 +408,7 @@ app.use((error, req, res, next) => {
     return res.status(translated.status).json(translated.body);
   }
 
-  console.error(error);
+  console.error("Request failed:", error.name, error.code ?? "");
   return res.status(500).json({ error: "Something went wrong" });
 });
 
@@ -392,7 +419,7 @@ try {
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   console.log("Connected to MongoDB");
 
-  await Promise.all([Author.init(), Book.init()]);
+ await Promise.all([Author.init(), Book.init(), User.init()]);
 
   app.listen(port, () => {
     console.log(`Reading List API running at http://localhost:${port}`);
