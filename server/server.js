@@ -1,5 +1,5 @@
-import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import User from "./models/User.js";
 import Author from "./models/Author.js";
 import Book, { genres } from "./models/Book.js";
@@ -21,11 +21,82 @@ const app = express();
 const port = process.env.PORT || 3000;
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 
+function logRequest(req, res, next) {
+  const started = performance.now();
+
+  res.once("finish", () => {
+    const duration = (performance.now() - started).toFixed(1);
+    console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`);
+  });
+
+  next();
+}
+
+app.use(logRequest);
 app.use(cors({
   origin: clientOrigin,
   exposedHeaders: ["X-Total-Count"],
 }));
 app.use(express.json());
+
+function validateId(resource) {
+  return (req, res, next) => {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: `Invalid ${resource} ID` });
+    }
+
+    return next();
+  };
+}
+
+function sendUnauthorized(res) {
+  return res
+    .set("WWW-Authenticate", "Bearer")
+    .status(401)
+    .json({ error: "Authentication required" });
+}
+
+async function requireAuth(req, res, next) {
+  const authorization = req.get("Authorization");
+  const match = authorization?.match(/^Bearer[ \t]+(\S+)$/i);
+
+  if (!match) {
+    return sendUnauthorized(res);
+  }
+
+  let payload;
+  try {
+    payload = jwt.verify(match[1], jwtSecret, { algorithms: ["HS256"] });
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError) {
+      return sendUnauthorized(res);
+    }
+    return next(error);
+  }
+
+  if (typeof payload?.sub !== "string" || !mongoose.isObjectIdOrHexString(payload.sub)) {
+    return sendUnauthorized(res);
+  }
+
+  const user = await User.findById(payload.sub);
+
+  if (!user) {
+    return sendUnauthorized(res);
+  }
+
+  req.user = user;
+  return next();
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    return next();
+  };
+}
 
 const bookFields = ["title", "author", "year", "genre", "read", "rating", "tags"];
 
@@ -51,14 +122,13 @@ app.post("/api/auth/register", async (req, res) => {
   }
 
   if ([...password].length < 8 || Buffer.byteLength(password, "utf8") > 72) {
-    return res.status(400).json({
-      error: "Password must have at least 8 characters and at most 72 UTF-8 bytes",
-    });
+    return res
+      .status(400)
+      .json({ error: "Password must have at least 8 characters and at most 72 UTF-8 bytes" });
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await User.create({ email, passwordHash });
-
   return res.status(201).json(user);
 });
 
@@ -97,6 +167,11 @@ app.post("/api/auth/login", async (req, res) => {
   return res.json({ token, user: user.toJSON() });
 });
 
+app.get("/api/me", requireAuth, (req, res) => {
+  return res.json(req.user);
+});
+
+app.use("/api/authors", requireAuth);
 
 app.get("/api/books", async (req, res) => {
   const allowed = ["genre", "read", "author", "tag", "q", "sort", "order", "limit", "page"];
@@ -110,42 +185,6 @@ app.get("/api/books", async (req, res) => {
       return res.status(400).json({ error: `Invalid query parameter "${name}"` });
     }
   }
-
-
-  app.post("/api/auth/login", async (req, res) => {
-  const { email, password } = req.body ?? {};
-
-  if (
-    typeof email !== "string" ||
-    email.trim() === "" ||
-    typeof password !== "string" ||
-    password === ""
-  ) {
-    return res.status(400).json({ error: "Email and password are required" });
-  }
-
-  const user = await User.findOne({ email: email.trim().toLowerCase() })
-    .select("+passwordHash");
-
-  const passwordFits = Buffer.byteLength(password, "utf8") <= 72;
-  const hash = user?.passwordHash ?? dummyPasswordHash;
-  const matches = await bcrypt.compare(passwordFits ? password : "", hash);
-
-  if (!user || !passwordFits || !matches) {
-    return res
-      .set("WWW-Authenticate", "Bearer")
-      .status(401)
-      .json({ error: "Invalid email or password" });
-  }
-
-  const token = jwt.sign({ role: user.role }, jwtSecret, {
-    algorithm: "HS256",
-    subject: user.id,
-    expiresIn: jwtExpiresIn,
-  });
-
-  return res.json({ token, user: user.toJSON() });
-});
 
   const {
     genre,
@@ -220,12 +259,8 @@ app.get("/api/books", async (req, res) => {
   return res.set("X-Total-Count", String(total)).json(books);
 });
 
-app.get("/api/books/:id", async (req, res) => {
+app.get("/api/books/:id", validateId("book"), async (req, res) => {
   const { id } = req.params;
-
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid book ID" });
-  }
 
   const book = await Book.findById(id).populate("author", "name");
 
@@ -262,10 +297,6 @@ function saveBookChanges(replace) {
   return async (req, res) => {
     const { id } = req.params;
     const body = req.body;
-
-    if (!mongoose.isObjectIdOrHexString(id)) {
-      return res.status(400).json({ error: "Invalid book ID" });
-    }
 
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return res.status(400).json({ error: "Send a JSON object with the book details" });
@@ -310,15 +341,11 @@ function saveBookChanges(replace) {
   };
 }
 
-app.put("/api/books/:id", saveBookChanges(true));
-app.patch("/api/books/:id", saveBookChanges(false));
+app.put("/api/books/:id", validateId("book"), saveBookChanges(true));
+app.patch("/api/books/:id", validateId("book"), saveBookChanges(false));
 
-app.delete("/api/books/:id", async (req, res) => {
+app.delete("/api/books/:id", validateId("book"), async (req, res) => {
   const { id } = req.params;
-
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid book ID" });
-  }
 
   return await runCatalogWrite(async () => {
     const result = await Book.deleteOne({ _id: id });
@@ -365,12 +392,8 @@ app.get("/api/authors", async (req, res) => {
   return res.json(authors);
 });
 
-app.get("/api/authors/:id", async (req, res) => {
+app.get("/api/authors/:id", validateId("author"), async (req, res) => {
   const { id } = req.params;
-
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid author ID" });
-  }
 
   const author = await Author.findById(id);
 
@@ -392,12 +415,8 @@ app.post("/api/authors", async (req, res) => {
   return res.status(201).location(`/api/authors/${author.id}`).json(author);
 });
 
-app.patch("/api/authors/:id", async (req, res) => {
+app.patch("/api/authors/:id", requireRole("admin"), validateId("author"), async (req, res) => {
   const { id } = req.params;
-
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid author ID" });
-  }
 
   const body = req.body;
 
@@ -418,12 +437,8 @@ app.patch("/api/authors/:id", async (req, res) => {
   return res.json(author);
 });
 
-app.delete("/api/authors/:id", async (req, res) => {
+app.delete("/api/authors/:id", requireRole("admin"), validateId("author"), async (req, res) => {
   const { id } = req.params;
-
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    return res.status(400).json({ error: "Invalid author ID" });
-  }
 
   return await runCatalogWrite(async () => {
     if (await Book.exists({ author: id })) {
@@ -461,11 +476,9 @@ function translateDatabaseError(error) {
 
   if (error.code === 11000) {
     if (error.keyPattern?.email) {
-  return {
-    status: 409,
-    body: { error: "An account with that email already exists" },
-  };
-     }
+      return { status: 409, body: { error: "An account with that email already exists" } };
+    }
+
     const message = error.keyPattern?.name
       ? "An author with that name already exists"
       : "A book with that title and author already exists";
@@ -502,7 +515,7 @@ try {
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   console.log("Connected to MongoDB");
 
- await Promise.all([Author.init(), Book.init(), User.init()]);
+  await Promise.all([Author.init(), Book.init(), User.init()]);
 
   app.listen(port, () => {
     console.log(`Reading List API running at http://localhost:${port}`);
