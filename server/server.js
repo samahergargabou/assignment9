@@ -171,6 +171,8 @@ app.get("/api/me", requireAuth, (req, res) => {
   return res.json(req.user);
 });
 
+app.use("/api/books", requireAuth);
+app.use("/api/stats", requireAuth);
 app.use("/api/authors", requireAuth);
 
 app.get("/api/books", async (req, res) => {
@@ -234,7 +236,7 @@ app.get("/api/books", async (req, res) => {
     return res.status(400).json({ error: "Invalid page number" });
   }
 
-  const filter = {};
+  const filter = { owner: req.user._id };
 
   if (genre !== undefined) filter.genre = genre;
   if (read !== undefined) filter.read = read === "true";
@@ -262,7 +264,8 @@ app.get("/api/books", async (req, res) => {
 app.get("/api/books/:id", validateId("book"), async (req, res) => {
   const { id } = req.params;
 
-  const book = await Book.findById(id).populate("author", "name");
+  const book = await Book.findOne({ _id: id, owner: req.user._id })
+    .populate("author", "name");
 
   if (!book) {
     return res.status(404).json({ error: "Book not found" });
@@ -278,7 +281,10 @@ app.post("/api/books", async (req, res) => {
     return res.status(400).json({ error: "Send a JSON object with the book details" });
   }
 
-  const book = new Book(pickBookFields(body));
+  const book = new Book({
+    ...pickBookFields(body),
+    owner: req.user._id,
+  });
   await book.validate();
 
   return await runCatalogWrite(async () => {
@@ -305,7 +311,7 @@ function saveBookChanges(replace) {
     const changes = pickBookFields(body);
 
     return await runCatalogWrite(async () => {
-      const book = await Book.findById(id);
+      const book = await Book.findOne({ _id: id, owner: req.user._id });
 
       if (!book) {
         return res.status(404).json({ error: "Book not found" });
@@ -348,7 +354,7 @@ app.delete("/api/books/:id", validateId("book"), async (req, res) => {
   const { id } = req.params;
 
   return await runCatalogWrite(async () => {
-    const result = await Book.deleteOne({ _id: id });
+    const result = await Book.deleteOne({ _id: id, owner: req.user._id });
 
     if (result.deletedCount === 0) {
       return res.status(404).json({ error: "Book not found" });
@@ -359,7 +365,7 @@ app.delete("/api/books/:id", validateId("book"), async (req, res) => {
 });
 
 app.get("/api/stats", async (req, res) => {
-  const books = await Book.find().select("read rating genre");
+  const books = await Book.find({ owner: req.user._id }).select("read rating genre");
   const byGenre = {};
   let read = 0;
   let ratedCount = 0;
@@ -508,6 +514,24 @@ app.use((error, req, res, next) => {
   return res.status(500).json({ error: "Something went wrong" });
 });
 
+async function removeLegacyBookIndex() {
+  const legacyIndexName = "title_1_author_1";
+  const indexes = await Book.listIndexes();
+
+  if (!indexes.some((index) => index.name === legacyIndexName)) {
+    return;
+  }
+
+  try {
+    await Book.collection.dropIndex(legacyIndexName);
+  } catch (error) {
+    // Another server instance may have removed the index after we listed it.
+    if (error.codeName !== "IndexNotFound") {
+      throw error;
+    }
+  }
+}
+
 const mongoUri =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
 
@@ -516,6 +540,7 @@ try {
   console.log("Connected to MongoDB");
 
   await Promise.all([Author.init(), Book.init(), User.init()]);
+  await removeLegacyBookIndex();
 
   app.listen(port, () => {
     console.log(`Reading List API running at http://localhost:${port}`);
