@@ -11,6 +11,7 @@ import {
 import AuthorManager from "./components/AuthorManager.jsx";
 import BookFilters from "./components/BookFilters.jsx";
 import BookForm from "./components/BookForm.jsx";
+import { useAuth } from "./auth/AuthContext.jsx";
 
 const pageSize = 5;
 
@@ -28,6 +29,7 @@ const initialFilters = {
 const loadingState = { books: [], total: 0, error: "", loading: true };
 
 export default function App() {
+  const { user, logout } = useAuth();
   const [filters, setFilters] = useState(initialFilters);
   const [result, setResult] = useState(loadingState);
   const [reloadCount, setReloadCount] = useState(0);
@@ -208,6 +210,10 @@ export default function App() {
   return (
     <main>
       <h1>Reading List</h1>
+      <p>
+        Signed in as <strong>{user.email}</strong> ({user.role})
+        {" "}<button type="button" onClick={logout}>Log out</button>
+      </p>
 
       <BookForm
         key={editingBook?.id ?? "new"}
@@ -334,7 +340,11 @@ export default function App() {
         )}
       </section>
 
-      <AuthorManager authors={authors} onChanged={refreshAfterAuthorChange} />
+      <AuthorManager
+        authors={authors}
+        canManage={user.role === "admin"}
+        onChanged={refreshAfterAuthorChange}
+      />
     </main>
   );
 }
