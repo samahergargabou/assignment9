@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { createAuthor, deleteAuthor } from "../api/authors.js";
+import { createAuthor, deleteAuthor, updateAuthor } from "../api/authors.js";
 
-export default function AuthorManager({ authors, onChanged }) {
+export default function AuthorManager({ authors, canManage, onChanged }) {
+  const [editingAuthor, setEditingAuthor] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -13,15 +14,20 @@ export default function AuthorManager({ authors, onChanged }) {
       await sendRequest();
       onChanged(deletedId);
       return true;
-    } catch (error) {
-      setError(error.message);
+    } catch (requestError) {
+      setError(requestError.message);
       return false;
     } finally {
       setSaving(false);
     }
   }
 
-  async function addAuthor(event) {
+  function startEditing(author) {
+    setError("");
+    setEditingAuthor(author);
+  }
+
+  async function saveAuthor(event) {
     event.preventDefault();
 
     const form = event.currentTarget;
@@ -31,10 +37,17 @@ export default function AuthorManager({ authors, onChanged }) {
 
     if (born !== "") {
       author.born = Number(born);
+    } else if (editingAuthor) {
+      author.born = null;
     }
 
-    if (await runAction(() => createAuthor(author))) {
+    const saved = editingAuthor
+      ? await runAction(() => updateAuthor(editingAuthor.id, author))
+      : await runAction(() => createAuthor(author));
+
+    if (saved) {
       form.reset();
+      setEditingAuthor(null);
     }
   }
 
@@ -42,21 +55,24 @@ export default function AuthorManager({ authors, onChanged }) {
     <section>
       <h2>Authors</h2>
 
-      <form onSubmit={addAuthor}>
+      <form key={editingAuthor?.id ?? "new"} onSubmit={saveAuthor}>
         <fieldset disabled={saving}>
           <label>
             Name{" "}
-            <input name="name" required maxLength={100} />
+            <input name="name" defaultValue={editingAuthor?.name ?? ""} required maxLength={100} />
           </label>
           {" "}
           <label>
             Birth year (optional){" "}
-            <input name="born" type="number" />
+            <input name="born" type="number" defaultValue={editingAuthor?.born ?? ""} />
           </label>
           {" "}
           <button type="submit">
-            {saving ? "Working…" : "Add author"}
+            {saving ? "Working…" : editingAuthor ? "Save author" : "Add author"}
           </button>
+          {editingAuthor && (
+            <button type="button" onClick={() => startEditing(null)}>Cancel</button>
+          )}
         </fieldset>
       </form>
 
@@ -67,14 +83,22 @@ export default function AuthorManager({ authors, onChanged }) {
           <li key={author.id}>
             {author.name}
             {author.born != null && ` (${author.born})`}
-            {" "}
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => runAction(() => deleteAuthor(author.id), author.id)}
-            >
-              Delete author
-            </button>
+            {canManage && (
+              <>
+                {" "}
+                <button type="button" disabled={saving} onClick={() => startEditing(author)}>
+                  Edit author
+                </button>
+                {" "}
+                <button
+                  type="button"
+                  disabled={saving || Boolean(editingAuthor)}
+                  onClick={() => runAction(() => deleteAuthor(author.id), author.id)}
+                >
+                  Delete author
+                </button>
+              </>
+            )}
           </li>
         ))}
       </ul>
